@@ -178,6 +178,27 @@ select.input { cursor: pointer; }
 .facts dt { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .facts dd { margin: 2px 0 0; font-size: 14px; }
 
+/* ---------- file check ---------- */
+.check-ok { display: flex; align-items: center; gap: 8px; color: var(--success); font-size: 14px; }
+.file-check { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--surface-2); }
+.file-check-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.check { display: flex; gap: 10px; font-size: 14px; }
+.check-icon { flex: none; margin-top: 1px; }
+.check-error .check-icon { color: var(--danger); }
+.check-warning .check-icon { color: var(--warning); }
+.check-info .check-icon { color: var(--muted); }
+.check-body { flex: 1; min-width: 0; }
+.check-body summary { cursor: pointer; list-style-position: outside; }
+.check-body summary::marker { color: var(--muted); }
+.check-items { margin: 6px 0 0; padding-left: 18px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color: var(--muted); word-break: break-all; }
+.check-how { margin-top: 6px; font-size: 13px; }
+.repair-item { display: flex; gap: 10px; align-items: flex-start; }
+.repair-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.repair-list li { display: flex; gap: 8px; align-items: flex-start; }
+.repair-list li > svg { flex: none; margin-top: 2px; }
+.text-link { border: 0; background: none; padding: 0; color: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+
 /* ---------- templates ---------- */
 .template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .template { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); transition: border-color 0.12s, box-shadow 0.12s; }

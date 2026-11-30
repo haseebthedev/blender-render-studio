@@ -37,6 +37,7 @@ export interface JobSpec {
   render: RenderSettings;
   enhance: EnhanceSettings;
   output: OutputSettings;
+  ignore_check_errors: boolean; // "Render anyway" despite red file-check problems
 }
 
 export interface Template {
@@ -67,8 +68,36 @@ export interface BlendInfo {
   camera_cuts: number[];
   objects: number;
   output_path: string;
-  warnings: string[];
+  file_version?: string;
+  checks?: FileCheck[];
   path: string;
+}
+
+/** One problem found by the file check (backend/blender_scripts/checks.py). */
+export interface FileCheck {
+  id: string;
+  level: "error" | "warning" | "info"; // error = render will crash/fail, warning = renders wrong
+  title: string;
+  detail: string;
+  items: string[];
+  how: string | null;
+  fix: "repair" | "relink" | null;
+}
+
+export interface MissingFile {
+  kind: string;
+  name: string;
+  path: string;
+}
+
+export interface RepairResult {
+  output: string;
+  result: {
+    meshes: { mesh: string; objects: string[]; faces_before: number; faces_after: number; fixed: boolean }[];
+    relinked: MissingFile[];
+    still_missing: MissingFile[];
+  };
+  info: BlendInfo;
 }
 
 export interface Plan {

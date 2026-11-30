@@ -16,6 +16,7 @@ from pathlib import Path
 
 import psutil
 
+from ..blend import check_errors, inspect_blend
 from ..config import BLENDER_SCRIPTS, REALESRGAN, RIFE, RIFE_MODEL, AppSettings
 from ..models import Job, Step
 from .estimate import render_signature
@@ -147,6 +148,12 @@ class JobRunner:
             raise StepFailed(f"The .blend file is missing: {self.spec.blend_file}")
         if not Path(self.settings.blender_exe).is_file():
             raise StepFailed("Blender wasn't found. Set its location in Settings.")
+        # Check the file again: it may have changed while the job waited in the queue (instant if it didn't).
+        errors = check_errors(inspect_blend(self.spec.blend_file, self.settings.blender_exe))
+        if errors and not self.spec.ignore_check_errors:
+            raise StepFailed("The file check found problems that will make the render fail: "
+                             + "; ".join(e["title"] for e in errors)
+                             + ". Repair the file on the Create page, or run it with 'Render anyway'.")
         if not self.work.exists():  # nothing left from an earlier run: every step must run again
             for s in self.job.steps:
                 s.status = "pending"

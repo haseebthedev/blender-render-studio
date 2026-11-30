@@ -1,12 +1,18 @@
-"""Runs inside Blender: prints the facts about a .blend file that the app shows and needs.
+"""Runs inside Blender: prints the facts about a .blend file that the app shows and needs,
+plus the file check (see checks.py). Read-only.
 
 Started by the backend as:  blender -b <file.blend> --python inspect_blend.py
 Prints one line:  RS_INFO {json}
 """
 
 import json
+import os
+import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import checks  # noqa: E402
 
 scene = bpy.context.scene
 render = scene.render
@@ -33,5 +39,7 @@ info = {
     "camera_cuts": camera_cuts,  # frames where the active camera switches
     "objects": len(scene.objects),
     "output_path": render.filepath,
+    "file_version": ".".join(str(n) for n in bpy.data.version[:2]),
+    "checks": checks.run_all(scene),
 }
 print("RS_INFO " + json.dumps(info), flush=True)

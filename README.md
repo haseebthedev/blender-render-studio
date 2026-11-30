@@ -17,11 +17,26 @@ press Ctrl+C in it to stop.
 Needs: Windows, Blender (found automatically in `C:\Program Files\Blender Foundation`),
 Python 3.12+, pnpm (Node), and an NVIDIA/AMD/Intel graphics card with Vulkan.
 
+## File check and Repair
+
+Picking a .blend runs a quick check (a few seconds, in the same Blender launch that reads the file):
+
+| Level | Checks |
+|---|---|
+| Red: the render will crash or fail | broken meshes, no active camera, backwards frame range, file saved by a newer Blender |
+| Amber: renders wrong | missing textures/videos/caches, linked data that didn't load, Python drivers or scripts (blocked in background renders) |
+| Info | missing audio, very big scenes |
+
+Red problems disable Start (with a "render anyway" link). The check runs again when a queued
+job starts, in case the file changed. **Repair a copy** saves `<name>_repaired.blend` next to the
+original (never overwrites anything): it removes broken faces with Blender's own mesh validation and
+can search a folder for missing files. The original file is never changed.
+
 ## How a job runs
 
 | Step | Tool | What it does |
 |---|---|---|
-| Render frames | Blender (background, no window) | Applies the template's settings **in memory only** (the .blend is never saved) and renders PNG frames |
+| Render frames | Blender (background, no window) | Applies the template's settings **in memory only** (the .blend is never saved) and renders PNG frames. Cycles scenes use the GPU automatically (OptiX, then CUDA/HIP/oneAPI) |
 | Upscale | Real-ESRGAN | Makes every frame 2x/3x/4x bigger and sharper |
 | Smooth motion | RIFE | Creates in-between frames for a higher FPS. Camera cuts are found first, so RIFE never blends two shots into a smeared frame |
 | Make the MP4 | Blender's video editor | H.264, colors passed through unchanged |
@@ -61,7 +76,7 @@ Layout:
 
 - `backend/app/`: FastAPI server (`main.py`), job queue, job store (`data/jobs/<id>/job.json`), live PC stats
 - `backend/app/pipeline/`: `plan.py` (frames/sizes/FPS), `estimate.py` (time & disk, learns from history), `runner.py` (the steps)
-- `backend/blender_scripts/`: scripts that run inside Blender (read a .blend, render, find cuts, make MP4)
+- `backend/blender_scripts/`: scripts that run inside Blender (read and check a .blend, repair a copy, render, find cuts, make MP4)
 - `frontend/src/`: React + TypeScript page
 - `tools/`: Real-ESRGAN and RIFE (downloaded, not in git)
 

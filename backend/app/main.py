@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import dialogs, templates
-from .blend import BlendError, inspect_blend
+from .blend import BlendError, check_errors, inspect_blend, repair_blend
 from .config import FRONTEND_DIST, REALESRGAN, RIFE, AppSettings, detect_blender, load_settings, save_settings
 from .jobqueue import JobQueue
 from .models import EnhanceSettings, Job, JobSpec, RenderSettings
@@ -129,6 +129,19 @@ def blend_info(path: str):
     return _blend(path)
 
 
+class RepairRequest(BaseModel):
+    path: str
+    search_dir: str | None = None  # folder to search for missing files (optional)
+
+
+@app.post("/api/blend/repair")
+def blend_repair(body: RepairRequest):
+    try:
+        return repair_blend(body.path, load_settings().blender_exe, body.search_dir)
+    except BlendError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 @app.get("/api/templates")
 def list_templates():
     return templates.list_templates()
@@ -173,6 +186,10 @@ def estimate(spec: JobSpec):
 def _create_job(spec: JobSpec) -> Job:
     settings = load_settings()
     blend = _blend(spec.blend_file)
+    errors = check_errors(blend)
+    if errors and not spec.ignore_check_errors:
+        raise HTTPException(400, "The file check found problems that will make the render fail: "
+                                 + "; ".join(e["title"] for e in errors) + ". Repair the file, or choose 'Render anyway'.")
     try:
         plan = make_plan(spec, blend)
     except ValueError as e:

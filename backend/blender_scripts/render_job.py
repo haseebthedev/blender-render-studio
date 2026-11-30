@@ -39,6 +39,26 @@ for path, value in job["settings"].items():
     setattr(owner, attr, value)
     log(f"SET {path}: {old} -> {getattr(owner, attr)}")
 
+if render.engine == "CYCLES":
+    # The app starts Blender with default preferences, where Cycles has no GPU selected
+    # and would render on the CPU. Use the best GPU system available instead.
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:  # not offered on this system
+            continue
+        prefs.refresh_devices()
+        gpus = [d for d in prefs.devices if d.type == kind]
+        if gpus:
+            for d in prefs.devices:
+                d.use = d.type == kind
+            scene.cycles.device = "GPU"
+            log(f"CYCLES GPU {kind}: {', '.join(d.name for d in gpus)}")
+            break
+    else:
+        log("CYCLES no GPU found, rendering on the CPU")
+
 scene.frame_start = job["frame_start"]
 scene.frame_end = job["frame_end"]
 scene.frame_step = job["frame_step"]

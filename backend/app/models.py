@@ -46,6 +46,7 @@ class JobSpec(BaseModel):
     render: RenderSettings = RenderSettings()
     enhance: EnhanceSettings = EnhanceSettings()
     output: OutputSettings
+    ignore_check_errors: bool = False  # "Render anyway" despite problems the file check found
 
 
 class Template(BaseModel):

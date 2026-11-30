@@ -1,4 +1,6 @@
-import type { AppSettings, BlendInfo, EnhanceSettings, Estimate, Job, JobSpec, RenderSettings, Template } from "./types";
+import type {
+  AppSettings, BlendInfo, EnhanceSettings, Estimate, Job, JobSpec, RenderSettings, RepairResult, Template,
+} from "./types";
 
 // Every change request carries this header; the server refuses changes without it,
 // so other websites open in the browser can't start jobs on this PC.
@@ -35,6 +37,8 @@ export const api = {
   open: (path: string, reveal = false) => json("/api/open", "POST", { path, reveal }),
 
   blend: (path: string) => json<BlendInfo>(`/api/blend?path=${encodeURIComponent(path)}`),
+  repair: (path: string, searchDir?: string) =>
+    json<RepairResult>("/api/blend/repair", "POST", { path, search_dir: searchDir || null }),
   templates: () => json<Template[]>("/api/templates"),
   saveTemplate: (t: { name: string; description: string; render: RenderSettings; enhance: EnhanceSettings }) =>
     json<Template>("/api/templates", "POST", t),

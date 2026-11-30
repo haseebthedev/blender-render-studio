@@ -57,6 +57,7 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [estimateError, setEstimateError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [renderAnyway, setRenderAnyway] = useState(false); // ignore red file-check problems
 
   const applyTemplate = useCallback((t: Template) => {
     setTemplateId(t.id);
@@ -96,6 +97,7 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
     setBlend(null);
     setBlendError(null);
     setEstimate(null);
+    setRenderAnyway(false);
     if (!path) return;
     setBlendLoading(true);
     try {
@@ -138,6 +140,7 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
     render,
     enhance,
     output,
+    ignore_check_errors: renderAnyway,
   };
 
   // Live estimate (debounced) whenever the settings change
@@ -172,7 +175,9 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
   }, [blendPath, templateId, render, enhance, customized, output.folder, output.quality, output.keep_frames]);
 
   const running = queue.find((j) => j.status === "running");
-  const canSubmit = !!blend && !!estimate && !estimateError && !!output.folder.trim() && !!output.filename.trim();
+  const blockers = (blend?.checks ?? []).filter((c) => c.level === "error");
+  const canSubmit = !!blend && !!estimate && !estimateError && !!output.folder.trim() && !!output.filename.trim()
+    && (!blockers.length || renderAnyway);
 
   const submit = async () => {
     setSubmitting(true);
@@ -220,6 +225,8 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
         estimate={estimate}
         error={estimateError}
         running={running ?? null}
+        blockers={renderAnyway ? [] : blockers}
+        onRenderAnyway={() => setRenderAnyway(true)}
         canSubmit={canSubmit}
         submitting={submitting}
         onSubmit={submit}

@@ -1,17 +1,19 @@
 import { Clock, HardDrive, ListPlus, Play } from "lucide-react";
 import { duration, gb, planSummary } from "../format";
-import type { Estimate, Job } from "../types";
+import type { Estimate, FileCheck, Job } from "../types";
 import { Button, Callout, Spinner } from "./ui";
 
 export const STEP_NAMES: Record<string, string> = {
   render: "Render", upscale: "Upscale", interpolate: "Smooth motion", encode: "MP4", finish: "Save",
 };
 
-export function SummaryBar({ blendReady, estimate, error, running, canSubmit, submitting, onSubmit }: {
+export function SummaryBar({ blendReady, estimate, error, running, blockers, onRenderAnyway, canSubmit, submitting, onSubmit }: {
   blendReady: boolean;
   estimate: Estimate | null;
   error: string | null;
   running: Job | null;
+  blockers: FileCheck[]; // red file-check problems that block Start
+  onRenderAnyway: () => void;
   canSubmit: boolean;
   submitting: boolean;
   onSubmit: () => void;
@@ -20,6 +22,12 @@ export function SummaryBar({ blendReady, estimate, error, running, canSubmit, su
   return (
     <div className="card summary">
       <div className="summary-main">
+        {blockers.length > 0 && (
+          <Callout tone="error" title="The file check found problems that will make the render fail">
+            {blockers.map((b) => b.title).join("; ")}. Use <strong>Repair a copy</strong> in step 1, or{" "}
+            <button type="button" className="text-link" onClick={onRenderAnyway}>render anyway</button>.
+          </Callout>
+        )}
         {!blendReady ? (
           <p className="muted">Choose a .blend file to see how long it will take.</p>
         ) : error ? (

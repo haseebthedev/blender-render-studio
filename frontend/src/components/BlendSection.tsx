@@ -3,6 +3,7 @@ import { FolderOpen } from "lucide-react";
 import { api } from "../api";
 import { size } from "../format";
 import type { BlendInfo } from "../types";
+import { FileCheckPanel } from "./FileCheckPanel";
 import { Button, Callout, Section, Spinner, useToast } from "./ui";
 
 const ENGINES: Record<string, string> = { BLENDER_EEVEE: "EEVEE", BLENDER_EEVEE_NEXT: "EEVEE", CYCLES: "Cycles", BLENDER_WORKBENCH: "Workbench" };
@@ -40,6 +41,7 @@ export function BlendSection({ path, blend, loading, error, onLoad }: {
       {loading && <p className="muted loading-line"><Spinner /> Reading the file with Blender (a few seconds)…</p>}
       {error && <Callout tone="error" title="Couldn't read this file"><pre className="pre-wrap">{error}</pre></Callout>}
       {blend && <BlendFacts blend={blend} />}
+      {blend && <FileCheckPanel blend={blend} onRepaired={onLoad} />}
     </Section>
   );
 }
@@ -56,18 +58,16 @@ function BlendFacts({ blend }: { blend: BlendInfo }) {
     ["Engine", `${ENGINES[blend.engine] ?? blend.engine}${samples ? `, ${samples} samples` : ""}`],
     ["Cameras", `${blend.cameras.length}${blend.camera_cuts.length ? `, ${blend.camera_cuts.length} cuts` : ""}`],
     ["Objects", blend.objects.toLocaleString()],
+    ["Saved with", blend.file_version ? `Blender ${blend.file_version}` : "-"],
   ];
   return (
-    <>
-      <dl className="facts">
-        {facts.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {blend.warnings.map((w) => <Callout key={w} tone="warning">{w}</Callout>)}
-    </>
+    <dl className="facts">
+      {facts.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

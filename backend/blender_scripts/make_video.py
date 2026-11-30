@@ -25,7 +25,8 @@ for name in files[1:]:
     strip.elements.append(name)
 
 render = scene.render
-render.resolution_x, render.resolution_y, render.resolution_percentage = width, height, 100
+# H.264 needs even sizes: drop one pixel if needed (the strip is scaled to fit, invisible difference)
+render.resolution_x, render.resolution_y, render.resolution_percentage = width - width % 2, height - height % 2, 100
 render.fps, render.fps_base = job["fps"], job.get("fps_base", 1.0)
 render.dither_intensity = 0  # don't add noise to frames that are already 8-bit
 scene.frame_start, scene.frame_end = 1, len(files)

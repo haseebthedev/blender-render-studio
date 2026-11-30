@@ -1,0 +1,55 @@
+import { Clock, HardDrive, ListPlus, Play } from "lucide-react";
+import { duration, gb, planSummary } from "../format";
+import type { Estimate, Job } from "../types";
+import { Button, Callout, Spinner } from "./ui";
+
+export const STEP_NAMES: Record<string, string> = {
+  render: "Render", upscale: "Upscale", interpolate: "Smooth motion", encode: "MP4", finish: "Save",
+};
+
+export function SummaryBar({ blendReady, estimate, error, running, canSubmit, submitting, onSubmit }: {
+  blendReady: boolean;
+  estimate: Estimate | null;
+  error: string | null;
+  running: Job | null;
+  canSubmit: boolean;
+  submitting: boolean;
+  onSubmit: () => void;
+}) {
+  const diskLow = estimate?.disk_free_gb != null && estimate.disk_needed_gb > estimate.disk_free_gb * 0.9;
+  return (
+    <div className="card summary">
+      <div className="summary-main">
+        {!blendReady ? (
+          <p className="muted">Choose a .blend file to see how long it will take.</p>
+        ) : error ? (
+          <Callout tone="error" title="These settings won't work">{error}</Callout>
+        ) : !estimate ? (
+          <p className="muted loading-line"><Spinner /> Estimating…</p>
+        ) : (
+          <>
+            <div className="summary-big"><Clock size={20} /> About {duration(estimate.total)}</div>
+            <div className="summary-line">{planSummary(estimate.plan)} &middot; {duration(estimate.plan.duration)} of video</div>
+            <div className="chips">
+              {Object.entries(estimate.steps).filter(([k]) => k !== "finish").map(([k, v]) => (
+                <span className="chip" key={k}>{STEP_NAMES[k] ?? k} {duration(v)}</span>
+              ))}
+            </div>
+            <div className={`summary-line small ${diskLow ? "text-danger" : "muted"}`}>
+              <HardDrive size={14} /> Needs about {gb(estimate.disk_needed_gb)} of temporary space
+              {estimate.disk_free_gb != null && <> &middot; {gb(estimate.disk_free_gb)} free</>}
+              {diskLow && <> &middot; not enough room! Free some space or change the work folder in Settings.</>}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="summary-action">
+        <Button variant="primary" size="lg" icon={running ? <ListPlus size={18} /> : <Play size={18} />}
+                disabled={!canSubmit} loading={submitting} onClick={onSubmit}>
+          {running ? "Add to queue" : "Start render"}
+        </Button>
+        {running && <span className="muted small">Starts after "{running.name}"</span>}
+      </div>
+    </div>
+  );
+}

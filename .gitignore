@@ -1,0 +1,16 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Runtime data: job history, logs, temporary frames, user settings and templates
+data/
+
+# AI tool binaries (downloaded by scripts/fetch_tools.py)
+tools/realesrgan/
+tools/rife/

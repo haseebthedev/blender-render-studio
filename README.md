@@ -1,0 +1,69 @@
+# Render Studio
+
+A local app for rendering Blender animations to MP4 without opening Blender, with
+optional AI upscaling (Real-ESRGAN) and smoother motion (RIFE).
+
+Pick a `.blend` file → pick a template → choose upscale / FPS → choose where the video
+goes → Start. The page shows the current step, progress, time left and live GPU/RAM/CPU
+usage. Jobs wait in a queue and run one at a time. Every job is kept in History, and a
+stopped job can be resumed: finished frames are kept.
+
+## Start
+
+Double-click **`start.bat`**. The first run sets everything up (a few minutes), then the
+page opens at <http://127.0.0.1:8765>. Keep the black window open while you use the app;
+press Ctrl+C in it to stop.
+
+Needs: Windows, Blender (found automatically in `C:\Program Files\Blender Foundation`),
+Python 3.12+, pnpm (Node), and an NVIDIA/AMD/Intel graphics card with Vulkan.
+
+## How a job runs
+
+| Step | Tool | What it does |
+|---|---|---|
+| Render frames | Blender (background, no window) | Applies the template's settings **in memory only** (the .blend is never saved) and renders PNG frames |
+| Upscale | Real-ESRGAN | Makes every frame 2x/3x/4x bigger and sharper |
+| Smooth motion | RIFE | Creates in-between frames for a higher FPS. Camera cuts are found first, so RIFE never blends two shots into a smeared frame |
+| Make the MP4 | Blender's video editor | H.264, colors passed through unchanged |
+| Save the video | | Moves the MP4 to the output folder, deletes temporary frames (unless "Keep the frames" is on) |
+
+Temporary frames go to `data\work\` (can be 10+ GB for an upscaled 60 fps job; change it in Settings).
+
+## Templates
+
+Built-in templates come from the benchmark runs on the pixel_hair intro (RTX 5060 laptop):
+
+| Template | Settings | Result in testing |
+|---|---|---|
+| Fast | 8 samples, subdivision max 1, half shadows, 100% size | ~4x faster than original, looked the same |
+| Balanced | 16 samples, otherwise like Fast | ~2.8x faster |
+| High quality | 32 samples | ~1.75x faster, practically identical |
+| Original file settings | nothing changed | reference |
+| Fast + 2x upscale + 60 fps | Fast, then 2400x1440 at 60 fps | the combination that looked best |
+
+Any settings can be saved as your own template from the Create page.
+
+## Develop
+
+```
+# backend (auto-reload)
+backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --port 8765 --reload
+
+# frontend with hot reload at http://localhost:5173 (talks to the backend above)
+cd frontend && pnpm dev
+
+# tests
+cd backend && .venv\Scripts\python.exe -m pytest
+cd frontend && pnpm typecheck
+```
+
+Layout:
+
+- `backend/app/`: FastAPI server (`main.py`), job queue, job store (`data/jobs/<id>/job.json`), live PC stats
+- `backend/app/pipeline/`: `plan.py` (frames/sizes/FPS), `estimate.py` (time & disk, learns from history), `runner.py` (the steps)
+- `backend/blender_scripts/`: scripts that run inside Blender (read a .blend, render, find cuts, make MP4)
+- `frontend/src/`: React + TypeScript page
+- `tools/`: Real-ESRGAN and RIFE (downloaded, not in git)
+
+The server only answers requests from this PC (`127.0.0.1`), and every change request must
+carry an `X-Render-Studio` header, so other websites open in the browser can't start jobs.

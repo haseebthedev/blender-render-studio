@@ -1,0 +1,81 @@
+import pytest
+
+from app.models import EnhanceSettings, JobSpec, OutputSettings, RenderSettings
+from app.pipeline.estimate import disk_needed_gb, guess_render_rate, job_estimates
+from app.pipeline.plan import cut_indices, make_plan, render_overrides, rife_cut_fixes
+
+# Facts of the pixel_hair intro as Blender reports them
+BLEND = {"frame_start": 1, "frame_end": 800, "frame_step": 1, "fps": 24, "fps_base": 1.0,
+         "resolution_x": 1200, "resolution_y": 720, "resolution_percent": 80,
+         "engine": "BLENDER_EEVEE", "eevee_samples": 64, "cycles_samples": 32,
+         "camera_cuts": [213, 361, 505, 651]}
+
+
+def spec(render=None, enhance=None):
+    return JobSpec(blend_file="C:/x.blend", render=render or RenderSettings(), enhance=enhance or EnhanceSettings(),
+                   output=OutputSettings(folder="C:/out", filename="video"))
+
+
+def test_plan_uses_file_settings_by_default():
+    p = make_plan(spec(), BLEND)
+    assert (p.frames, p.width, p.height, p.samples) == (800, 960, 576, 64)
+    assert (p.out_frames, p.out_fps, p.upscale, p.interpolate) == (800, 24, False, False)
+    assert p.duration == pytest.approx(33.33, abs=0.01)
+
+
+def test_plan_full_res_upscale_and_60fps():
+    p = make_plan(spec(RenderSettings(resolution_percent=100, samples=8), EnhanceSettings(scale=2, fps=60)), BLEND)
+    assert (p.width, p.height, p.out_width, p.out_height) == (1200, 720, 2400, 1440)
+    assert (p.out_frames, p.out_fps, p.out_fps_base, p.samples) == (2000, 60, 1.0, 8)
+
+
+def test_plan_frame_range_and_same_fps_is_not_interpolated():
+    p = make_plan(spec(RenderSettings(frame_start=206, frame_end=253), EnhanceSettings(fps=24)), BLEND)
+    assert (p.frames, p.interpolate, p.out_frames) == (48, False, 48)
+
+
+@pytest.mark.parametrize("render,enhance,message", [
+    (RenderSettings(frame_start=10, frame_end=5), EnhanceSettings(), "before the first frame"),
+    (RenderSettings(), EnhanceSettings(fps=12), "can't be lower"),
+    (RenderSettings(), EnhanceSettings(scale=2, model="x4plus"), "only supports 4x"),
+])
+def test_plan_rejects_bad_settings(render, enhance, message):
+    with pytest.raises(ValueError, match=message):
+        make_plan(spec(render, enhance), BLEND)
+
+
+def test_render_overrides_eevee_and_cycles():
+    r = RenderSettings(samples=8, resolution_percent=100, simplify_subdivision=1, shadow_resolution_scale=0.5,
+                       raytracing=False, extra={"eevee.fast_gi_resolution": "4"})
+    assert render_overrides(r, "BLENDER_EEVEE") == {
+        "eevee.taa_render_samples": 8, "render.resolution_percentage": 100, "render.use_simplify": True,
+        "render.simplify_subdivision_render": 1, "eevee.shadow_resolution_scale": 0.5,
+        "eevee.use_raytracing": False, "eevee.fast_gi_resolution": "4"}
+    cycles = render_overrides(r, "CYCLES")
+    assert cycles["cycles.samples"] == 8 and "eevee.shadow_resolution_scale" not in cycles
+
+
+def test_camera_markers_become_cut_positions():
+    # cut between 1-based frames 212|213 is position 211 (0-based frame index before the cut)
+    assert cut_indices(BLEND["camera_cuts"], make_plan(spec(), BLEND)) == {211, 359, 503, 649}
+    clip = make_plan(spec(RenderSettings(frame_start=206, frame_end=253)), BLEND)
+    assert cut_indices(BLEND["camera_cuts"], clip) == {6}
+
+
+def test_rife_cut_fixes_match_verified_frames():
+    # Verified on the real clip: 48 frames, cut at position 6
+    assert rife_cut_fixes({6}, 48, 96) == {13: 7}  # 2x: the one in-between frame
+    assert rife_cut_fixes({6}, 48, 120) == {16: 6, 17: 7}  # 60 fps: two in-between frames
+    assert rife_cut_fixes(set(), 48, 120) == {}
+
+
+def test_estimates_are_sane():
+    s = spec(RenderSettings(resolution_percent=100, samples=8), EnhanceSettings(scale=2, fps=60))
+    p = make_plan(s, BLEND)
+    est = job_estimates(s, p, history=[])
+    assert set(est) == {"render", "upscale", "interpolate", "encode", "finish"}
+    assert 6 * 60 < sum(est.values()) < 20 * 60  # measured end-to-end on this PC: ~8 + ~8 min
+    assert guess_render_rate(make_plan(spec(RenderSettings(samples=64)), BLEND)) > \
+        guess_render_rate(make_plan(spec(RenderSettings(samples=8)), BLEND))
+    # measured on the real clip: 0.85 MB per 1200x720 frame, 3.1 MB per 2400x1440 frame -> ~9.4 GB
+    assert 8 < disk_needed_gb(p) < 12

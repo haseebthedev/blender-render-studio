@@ -1,0 +1,90 @@
+"""Data shapes shared by the API, the job queue and the saved job files."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+Quality = Literal["LOSSLESS", "PERC_LOSSLESS", "HIGH", "MEDIUM", "LOW"]
+UpscaleModel = Literal["animevideo", "x4plus", "x4plus-anime"]
+StepKey = Literal["render", "upscale", "interpolate", "encode", "finish"]
+StepStatus = Literal["pending", "running", "done", "failed", "cancelled"]
+JobStatus = Literal["queued", "running", "done", "failed", "cancelled", "interrupted"]
+
+
+class RenderSettings(BaseModel):
+    """Changes applied to the .blend in memory before rendering. None = keep the file's own value."""
+
+    samples: int | None = Field(None, ge=1, le=4096)
+    resolution_percent: int | None = Field(None, ge=1, le=400)
+    simplify_subdivision: int | None = Field(None, ge=0, le=6)  # cap on subdivision levels
+    shadow_resolution_scale: float | None = Field(None, gt=0, le=1)
+    raytracing: bool | None = None
+    frame_start: int | None = None
+    frame_end: int | None = None
+    backend: Literal["vulkan", "opengl"] = "vulkan"
+    extra: dict[str, Any] = {}  # any other scene setting, e.g. {"eevee.fast_gi_resolution": "4"}
+
+
+class EnhanceSettings(BaseModel):
+    scale: Literal[1, 2, 3, 4] = 1  # Real-ESRGAN upscale factor, 1 = off
+    model: UpscaleModel = "animevideo"
+    fps: int | None = Field(None, ge=1, le=240)  # RIFE target FPS, None = same as the render
+    fix_cuts: bool = True  # don't let RIFE blend across camera cuts
+
+
+class OutputSettings(BaseModel):
+    folder: str
+    filename: str = Field(min_length=1, max_length=150)
+    quality: Quality = "HIGH"
+    keep_frames: bool = False
+
+
+class JobSpec(BaseModel):
+    blend_file: str
+    template_id: str | None = None
+    template_name: str | None = None
+    render: RenderSettings = RenderSettings()
+    enhance: EnhanceSettings = EnhanceSettings()
+    output: OutputSettings
+
+
+class Template(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    builtin: bool = False
+    render: RenderSettings = RenderSettings()
+    enhance: EnhanceSettings = EnhanceSettings()
+
+
+class Step(BaseModel):
+    key: StepKey
+    label: str
+    status: StepStatus = "pending"
+    done: int = 0
+    total: int = 0
+    detail: str = ""
+    started_at: float | None = None
+    finished_at: float | None = None
+    eta: float | None = None  # seconds left in this step (while running)
+    estimate: float | None = None  # predicted duration in seconds
+
+
+class Job(BaseModel):
+    id: str
+    name: str
+    spec: JobSpec
+    blend: dict[str, Any]  # facts read from the .blend when the job was created
+    plan: dict[str, Any]  # frames, sizes and FPS worked out from spec + blend
+    status: JobStatus = "queued"
+    order: float = 0
+    created_at: float
+    started_at: float | None = None
+    finished_at: float | None = None
+    steps: list[Step] = []
+    error: str | None = None
+    warnings: list[str] = []
+    output_file: str | None = None
+    work_dir: str
+    eta: float | None = None  # seconds left for the whole job
+    stats: dict[str, Any] = {}

@@ -2,7 +2,7 @@ import pytest
 
 from app.models import EnhanceSettings, JobSpec, OutputSettings, RenderSettings
 from app.pipeline.estimate import disk_needed_gb, guess_render_rate, job_estimates
-from app.pipeline.plan import cut_indices, make_plan, render_overrides, rife_cut_fixes
+from app.pipeline.plan import cut_indices, fps_overrides, make_plan, render_overrides, rife_cut_fixes
 
 # Facts of the pixel_hair intro as Blender reports them
 BLEND = {"frame_start": 1, "frame_end": 800, "frame_step": 1, "fps": 24, "fps_base": 1.0,
@@ -60,6 +60,42 @@ def test_camera_markers_become_cut_positions():
     assert cut_indices(BLEND["camera_cuts"], make_plan(spec(), BLEND)) == {211, 359, 503, 649}
     clip = make_plan(spec(RenderSettings(frame_start=206, frame_end=253)), BLEND)
     assert cut_indices(BLEND["camera_cuts"], clip) == {6}
+
+
+def test_custom_size_replaces_file_size():
+    p = make_plan(spec(RenderSettings(resolution_x=1920, resolution_y=1152), EnhanceSettings(scale=2)), BLEND)
+    assert (p.width, p.height, p.out_width, p.out_height) == (1920, 1152, 3840, 2304)
+    s = render_overrides(RenderSettings(resolution_x=1920, resolution_y=1152, resolution_percent=50), "BLENDER_EEVEE")
+    assert (s["render.resolution_x"], s["render.resolution_y"], s["render.resolution_percentage"]) == (1920, 1152, 100)
+    with pytest.raises(ValueError, match="both the width and the height"):
+        make_plan(spec(RenderSettings(resolution_x=1920)), BLEND)
+
+
+def test_render_fps_30_renders_more_frames_with_same_length():
+    p = make_plan(spec(RenderSettings(fps=30)), BLEND)
+    assert (p.frame_start, p.frame_end, p.frames) == (1, 1000, 1000)
+    assert (p.render_fps, p.fps_map_old, p.fps_map_new, p.out_fps, p.out_fps_base) == (30, 4, 5, 30, 1.0)
+    assert p.duration == pytest.approx(33.33, abs=0.01)
+    assert fps_overrides(p) == {"render.fps": 30, "render.fps_base": 1.0,
+                                "render.frame_map_old": 4, "render.frame_map_new": 5}
+    # camera switch at file frame 213 = time 212.8 is still the old shot, render frame 267 (time 213.6) the new one
+    assert 265 in cut_indices([213], p)
+
+
+def test_render_fps_12_and_60():
+    low = make_plan(spec(RenderSettings(fps=12)), BLEND)
+    assert (low.frames, low.frame_start, low.frame_end, low.fps_map_old, low.fps_map_new) == (400, 1, 400, 2, 1)
+    high = make_plan(spec(RenderSettings(fps=60)), BLEND)
+    assert (high.frames, high.fps_map_old, high.fps_map_new) == (2000, 2, 5)
+    same = make_plan(spec(RenderSettings(fps=24)), BLEND)
+    assert not same.retimed and fps_overrides(same) == {}
+
+
+def test_render_fps_and_ai_fps_together():
+    p = make_plan(spec(RenderSettings(fps=30), EnhanceSettings(fps=60)), BLEND)
+    assert (p.frames, p.out_frames, p.out_fps, p.interpolate) == (1000, 2000, 60, True)
+    with pytest.raises(ValueError, match="can't be lower than the render's FPS"):
+        make_plan(spec(RenderSettings(fps=30), EnhanceSettings(fps=24)), BLEND)
 
 
 def test_rife_cut_fixes_match_verified_frames():

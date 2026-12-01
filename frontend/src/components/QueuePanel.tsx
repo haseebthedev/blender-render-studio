@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Clapperboard, FileText, Square, X } from "lucide-react";
 import { api } from "../api";
 import { duration, elapsed, jobProgress, planSummary } from "../format";
@@ -7,13 +7,14 @@ import { LogViewer } from "./LogViewer";
 import { StepList } from "./StepList";
 import { Badge, Button, Callout, ProgressBar, useToast } from "./ui";
 
-export function QueuePanel({ queue }: { queue: Job[] }) {
+/** "Now rendering" card, then `children` (the estimate + Start card), then the waiting jobs. */
+export function QueuePanel({ queue, children }: { queue: Job[]; children?: ReactNode }) {
   const running = queue.find((j) => j.status === "running");
   const waiting = queue.filter((j) => j.status === "queued");
   const [logJob, setLogJob] = useState<Job | null>(null);
 
   return (
-    <aside className="queue-panel">
+    <>
       <div className="card">
         <header className="panel-head"><h2>Now rendering</h2></header>
         {running ? (
@@ -26,6 +27,7 @@ export function QueuePanel({ queue }: { queue: Job[] }) {
           </div>
         )}
       </div>
+      {children}
       {waiting.length > 0 && (
         <div className="card">
           <header className="panel-head">
@@ -38,7 +40,7 @@ export function QueuePanel({ queue }: { queue: Job[] }) {
         </div>
       )}
       {logJob && <LogViewer job={logJob} live onClose={() => setLogJob(null)} />}
-    </aside>
+    </>
   );
 }
 

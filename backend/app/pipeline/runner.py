@@ -20,7 +20,7 @@ from ..blend import check_errors, inspect_blend
 from ..config import BLENDER_SCRIPTS, REALESRGAN, RIFE, RIFE_MODEL, AppSettings
 from ..models import Job, Step
 from .estimate import render_signature
-from .plan import UPSCALE_MODELS, Plan, cut_indices, render_overrides, rife_cut_fixes
+from .plan import UPSCALE_MODELS, Plan, cut_indices, fps_overrides, render_overrides, rife_cut_fixes
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CRASH_CODES = {
@@ -287,7 +287,7 @@ class JobRunner:
             return
         job_file = self.work / "render_job.json"
         job_file.write_text(json.dumps({
-            "settings": render_overrides(self.spec.render, self.plan.engine),
+            "settings": render_overrides(self.spec.render, self.plan.engine) | fps_overrides(self.plan),
             "frame_start": self.plan.frame_start, "frame_end": self.plan.frame_end,
             "frame_step": self.plan.frame_step, "output_dir": str(self.frames_dir),
         }, indent=1), encoding="utf-8")

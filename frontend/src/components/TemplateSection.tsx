@@ -3,12 +3,15 @@ import { Check, RotateCcw, Save, SlidersHorizontal, Trash } from "lucide-react";
 import { api } from "../api";
 import { size } from "../format";
 import type { BlendInfo, EnhanceSettings, RenderSettings, Template } from "../types";
+import { FpsField, SizeField } from "./RenderOutputFields";
 import { Badge, Button, Field, Modal, NumberInput, Section, Segmented, Select, useToast } from "./ui";
 
 export function templateSummary(render: RenderSettings, enhance: EnhanceSettings): string {
   const parts: string[] = [];
   if (render.samples != null) parts.push(`${render.samples} samples`);
-  if (render.resolution_percent != null) parts.push(`${render.resolution_percent}% size`);
+  if (render.resolution_x != null && render.resolution_y != null) parts.push(size(render.resolution_x, render.resolution_y));
+  else if (render.resolution_percent != null) parts.push(`${render.resolution_percent}% size`);
+  if (render.fps != null) parts.push(`renders ${render.fps} fps`);
   if (render.simplify_subdivision != null) parts.push(`subdivision max ${render.simplify_subdivision}`);
   if (render.shadow_resolution_scale != null) parts.push(`shadows ${Math.round(render.shadow_resolution_scale * 100)}%`);
   if (render.raytracing != null) parts.push(render.raytracing ? "ray tracing on" : "ray tracing off");
@@ -107,18 +110,15 @@ function RenderOptions({ render, blend, onChange }: {
   render: RenderSettings; blend: BlendInfo | null; onChange: (patch: Partial<RenderSettings>, isCustomization?: boolean) => void;
 }) {
   const fileSamples = blend ? (blend.engine === "CYCLES" ? blend.cycles_samples : blend.eevee_samples) : null;
-  const pct = render.resolution_percent ?? blend?.resolution_percent ?? 100;
   return (
     <div className="options-grid">
+      <SizeField render={render} blend={blend} onChange={onChange} />
+      <FpsField render={render} blend={blend} onChange={onChange} />
       <Field label="Samples" hint="Fewer = faster. In testing, 8 looked the same as 64.">
         <NumberInput value={render.samples} min={1} max={4096} placeholder={fileSamples ? `File: ${fileSamples}` : "File setting"}
                      onChange={(samples) => onChange({ samples })} />
       </Field>
-      <Field label="Resolution" hint={blend ? `Renders ${size(Math.floor(blend.resolution_x * pct / 100), Math.floor(blend.resolution_y * pct / 100))}` : "Percent of the file's size"}>
-        <NumberInput value={render.resolution_percent} min={1} max={400} suffix="%" placeholder={blend ? `File: ${blend.resolution_percent}` : "File"}
-                     onChange={(resolution_percent) => onChange({ resolution_percent })} />
-      </Field>
-      <Field label="First frame" hint="Render only part of the animation, e.g. for a quick test.">
+      <Field label="First frame" hint="Render only part of the animation, e.g. for a quick test (in the file's own frame numbers).">
         <NumberInput value={render.frame_start} placeholder={blend ? `File: ${blend.frame_start}` : "File"}
                      onChange={(frame_start) => onChange({ frame_start }, false)} />
       </Field>

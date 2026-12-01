@@ -7,6 +7,9 @@ export type Scale = 1 | 2 | 3 | 4;
 export interface RenderSettings {
   samples: number | null;
   resolution_percent: number | null;
+  resolution_x: number | null; // custom size in pixels (both or neither); replaces resolution_percent
+  resolution_y: number | null;
+  fps: number | null; // Blender renders real frames at this rate (null = the file's own)
   simplify_subdivision: number | null;
   shadow_resolution_scale: number | null;
   raytracing: boolean | null;
@@ -117,6 +120,9 @@ export interface Plan {
   engine: string;
   upscale: boolean;
   interpolate: boolean;
+  render_fps: number;
+  fps_map_old: number;
+  fps_map_new: number;
   duration: number;
 }
 

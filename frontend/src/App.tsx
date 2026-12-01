@@ -3,7 +3,6 @@ import { api } from "./api";
 import { CreateView } from "./components/CreateView";
 import { Header, type Tab } from "./components/Header";
 import { HistoryView } from "./components/HistoryView";
-import { QueuePanel } from "./components/QueuePanel";
 import { SettingsView } from "./components/SettingsView";
 import { Callout, useToast } from "./components/ui";
 import type { AppSettings } from "./types";
@@ -40,9 +39,8 @@ export default function App() {
           </Callout>
         )}
         {/* Create stays mounted so the form keeps its state when switching tabs */}
-        <div className="create-layout" hidden={tab !== "create"}>
+        <div hidden={tab !== "create"}>
           <CreateView settings={settings} queue={queue} />
-          <QueuePanel queue={queue} />
         </div>
         {tab === "history" && <HistoryView listVersion={live?.list_version} />}
         {tab === "settings" && <SettingsView settings={settings} onSaved={setSettings} />}

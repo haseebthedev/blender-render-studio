@@ -26,7 +26,7 @@ PNG_BYTES_PER_PIXEL = 1.0  # rendered PNGs came out at ~0.9-1.0 bytes per pixel
 def render_signature(spec: JobSpec, plan: Plan) -> str:
     """Jobs with the same signature render at the same speed."""
     return json.dumps([spec.blend_file.lower(), render_overrides(spec.render, plan.engine),
-                       spec.render.backend, plan.width, plan.height], sort_keys=True)
+                       spec.render.backend, plan.width, plan.height, plan.render_fps], sort_keys=True)
 
 
 def _learned(history: list[Job], key: str) -> float | None:

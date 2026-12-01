@@ -16,6 +16,9 @@ class RenderSettings(BaseModel):
 
     samples: int | None = Field(None, ge=1, le=4096)
     resolution_percent: int | None = Field(None, ge=1, le=400)
+    resolution_x: int | None = Field(None, ge=16, le=16384)  # custom render size in pixels (set both or neither;
+    resolution_y: int | None = Field(None, ge=16, le=16384)  # replaces the file's size and resolution_percent)
+    fps: int | None = Field(None, ge=1, le=240)  # Blender renders real frames at this rate (time remapping)
     simplify_subdivision: int | None = Field(None, ge=0, le=6)  # cap on subdivision levels
     shadow_resolution_scale: float | None = Field(None, gt=0, le=1)
     raytracing: bool | None = None

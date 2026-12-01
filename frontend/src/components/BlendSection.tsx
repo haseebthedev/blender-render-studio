@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, X } from "lucide-react";
 import { api } from "../api";
 import { size } from "../format";
 import type { BlendInfo } from "../types";
@@ -8,8 +8,14 @@ import { Button, Callout, Section, Spinner, useToast } from "./ui";
 
 const ENGINES: Record<string, string> = { BLENDER_EEVEE: "EEVEE", BLENDER_EEVEE_NEXT: "EEVEE", CYCLES: "Cycles", BLENDER_WORKBENCH: "Workbench" };
 
-export function BlendSection({ path, blend, loading, error, onLoad }: {
-  path: string; blend: BlendInfo | null; loading: boolean; error: string | null; onLoad: (path: string) => void;
+export function BlendSection({ path, blend, loading, error, onLoad, onClear, clearBlockedReason }: {
+  path: string;
+  blend: BlendInfo | null;
+  loading: boolean;
+  error: string | null;
+  onLoad: (path: string) => void;
+  onClear: () => void;
+  clearBlockedReason: string | null; // why Clear is disabled right now, or null if it can be used
 }) {
   const toast = useToast();
   const [text, setText] = useState(path);
@@ -37,6 +43,12 @@ export function BlendSection({ path, blend, loading, error, onLoad }: {
           onKeyDown={(e) => e.key === "Enter" && onLoad(text)}
         />
         <Button icon={<FolderOpen size={16} />} onClick={browse}>Browse…</Button>
+        {(path || text) && (
+          <Button variant="ghost" icon={<X size={16} />} onClick={onClear} disabled={!!clearBlockedReason}
+                  title={clearBlockedReason ?? "Clear the selected file"}>
+            Clear
+          </Button>
+        )}
       </div>
       {loading && <p className="muted loading-line"><Spinner /> Reading the file with Blender (a few seconds)…</p>}
       {error && <Callout tone="error" title="Couldn't read this file"><pre className="pre-wrap">{error}</pre></Callout>}

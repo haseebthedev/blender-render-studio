@@ -5,12 +5,15 @@ import type { AppSettings, BlendInfo, EnhanceSettings, Estimate, Job, JobSpec, O
 import { BlendSection } from "./BlendSection";
 import { EnhanceSection } from "./EnhanceSection";
 import { OutputSection } from "./OutputSection";
+import { QueuePanel } from "./QueuePanel";
+import { fileFpsOf } from "./RenderOutputFields";
 import { SummaryBar } from "./SummaryBar";
 import { TemplateSection } from "./TemplateSection";
 import { useToast } from "./ui";
 
 export const EMPTY_RENDER: RenderSettings = {
-  samples: null, resolution_percent: null, simplify_subdivision: null, shadow_resolution_scale: null,
+  samples: null, resolution_percent: null, resolution_x: null, resolution_y: null, fps: null,
+  simplify_subdivision: null, shadow_resolution_scale: null,
   raytracing: null, frame_start: null, frame_end: null, backend: "vulkan", extra: {},
 };
 export const DEFAULT_ENHANCE: EnhanceSettings = { scale: 1, model: "animevideo", fps: null, fix_cuts: true };
@@ -114,8 +117,29 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
     if (saved.blendPath) loadBlend(saved.blendPath);
   }, [saved.blendPath, loadBlend]);
 
+  const clearBlend = () => {
+    blendRequest.current++; // ignore a file read that is still on its way
+    setBlendPath("");
+    setBlend(null);
+    setBlendError(null);
+    setBlendLoading(false);
+    setEstimate(null);
+    setEstimateError(null);
+    setRenderAnyway(false);
+    setFilenameTouched(false);
+    setRender((r) => ({ ...r, frame_start: null, frame_end: null })); // frame range belongs to the file
+  };
+
+  const fileFps = fileFpsOf(blend);
+  const renderFps = render.fps ?? fileFps;
+
   const updateRender = (patch: Partial<RenderSettings>, isCustomization = true) => {
     setRender((r) => ({ ...r, ...patch }));
+    if ("fps" in patch) {
+      // the AI frame rate (section 3) builds on the render's: switch it off if it's no longer higher
+      const newFps = patch.fps ?? fileFps;
+      setEnhance((e) => (e.fps != null && e.fps <= newFps + 0.01 ? { ...e, fps: null } : e));
+    }
     if (isCustomization) setCustomized(true);
   };
   const updateEnhance = (patch: Partial<EnhanceSettings>) => {
@@ -124,9 +148,10 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
   };
 
   // Suggested file name, e.g. pixel_hair_fixed_2x_60fps
-  const srcFps = blend ? blend.fps / (blend.fps_base || 1) : 0;
+  const finalFps = enhance.fps && enhance.fps > renderFps + 0.01 ? enhance.fps
+    : render.fps && Math.abs(render.fps - fileFps) > 0.01 ? render.fps : null;
   const autoName = blend
-    ? `${fileStem(blendPath)}${enhance.scale > 1 ? `_${enhance.scale}x` : ""}${enhance.fps && enhance.fps > srcFps + 0.01 ? `_${enhance.fps}fps` : ""}`
+    ? `${fileStem(blendPath)}${enhance.scale > 1 ? `_${enhance.scale}x` : ""}${finalFps ? `_${finalFps}fps` : ""}`
     : "";
   useEffect(() => {
     if (!filenameTouched) setOutput((o) => ({ ...o, filename: autoName }));
@@ -191,46 +216,58 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
     }
   };
 
+  const clearBlockedReason = running ? "Can't clear while a render is running"
+    : blendLoading ? "Wait until the file has been read"
+    : submitting ? "Wait until the job has been added" : null;
+
   return (
-    <div className="create-form">
-      <BlendSection path={blendPath} blend={blend} loading={blendLoading} error={blendError} onLoad={loadBlend} />
-      <TemplateSection
-        templates={templates}
-        selectedId={templateId}
-        customized={customized}
-        render={render}
-        enhance={enhance}
-        blend={blend}
-        onSelect={applyTemplate}
-        onRenderChange={updateRender}
-        onSaved={async (t) => {
-          await reloadTemplates();
-          setTemplateId(t.id);
-          setCustomized(false);
-        }}
-        onDeleted={async (id) => {
-          const list = await reloadTemplates();
-          if (id === templateId) applyTemplate(list[0]);
-        }}
-      />
-      <EnhanceSection enhance={enhance} blend={blend} plan={estimate?.plan ?? null} onChange={updateEnhance} />
-      <OutputSection
-        output={output}
-        estimate={estimate}
-        onChange={(patch) => setOutput((o) => ({ ...o, ...patch }))}
-        onFilenameEdited={() => setFilenameTouched(true)}
-      />
-      <SummaryBar
-        blendReady={!!blend}
-        estimate={estimate}
-        error={estimateError}
-        running={running ?? null}
-        blockers={renderAnyway ? [] : blockers}
-        onRenderAnyway={() => setRenderAnyway(true)}
-        canSubmit={canSubmit}
-        submitting={submitting}
-        onSubmit={submit}
-      />
+    <div className="create-layout">
+      <div className="create-form">
+        <BlendSection path={blendPath} blend={blend} loading={blendLoading} error={blendError} onLoad={loadBlend}
+                      onClear={clearBlend} clearBlockedReason={clearBlockedReason} />
+        <TemplateSection
+          templates={templates}
+          selectedId={templateId}
+          customized={customized}
+          render={render}
+          enhance={enhance}
+          blend={blend}
+          onSelect={applyTemplate}
+          onRenderChange={updateRender}
+          onSaved={async (t) => {
+            await reloadTemplates();
+            setTemplateId(t.id);
+            setCustomized(false);
+          }}
+          onDeleted={async (id) => {
+            const list = await reloadTemplates();
+            if (id === templateId) applyTemplate(list[0]);
+          }}
+        />
+        <EnhanceSection enhance={enhance} renderFps={renderFps} plan={estimate?.plan ?? null} onChange={updateEnhance} />
+        <OutputSection
+          output={output}
+          estimate={estimate}
+          onChange={(patch) => setOutput((o) => ({ ...o, ...patch }))}
+          onFilenameEdited={() => setFilenameTouched(true)}
+        />
+      </div>
+      {/* Right column: what's running, then the estimate and Start button for the job set up on the left */}
+      <aside className="side-panel">
+        <QueuePanel queue={queue}>
+          <SummaryBar
+            blendReady={!!blend}
+            estimate={estimate}
+            error={estimateError}
+            running={running ?? null}
+            blockers={renderAnyway ? [] : blockers}
+            onRenderAnyway={() => setRenderAnyway(true)}
+            canSubmit={canSubmit}
+            submitting={submitting}
+            onSubmit={submit}
+          />
+        </QueuePanel>
+      </aside>
     </div>
   );
 }

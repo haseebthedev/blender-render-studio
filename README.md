@@ -58,6 +58,15 @@ Built-in templates come from the benchmark runs on the pixel_hair intro (RTX 506
 
 Any settings can be saved as your own template from the Create page.
 
+"Fine-tune render settings" also sets:
+
+- **Render size**: the file's size, a percentage of it, or a custom width x height. "Keep shape"
+  (on by default) keeps the file's aspect ratio; with a different shape the camera shows more or
+  less at the edges, nothing is stretched.
+- **Frame rate (render)**: Blender renders real frames at another FPS using time remapping, so the
+  video keeps its length and speed (24 to 30 fps = 1000 frames instead of 800). Baked physics or
+  particle caches may not follow. The AI frame rate (RIFE, section 3) builds on top of it.
+
 ## Develop
 
 ```

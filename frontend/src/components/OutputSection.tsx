@@ -1,12 +1,16 @@
 import { FolderOpen } from "lucide-react";
 import { api } from "../api";
 import { gb } from "../format";
-import type { Estimate, OutputSettings, Quality } from "../types";
+import type { Estimate, ExportPreset, OutputSettings, Quality } from "../types";
+import { ExportsField } from "./ExportsField";
 import { Button, Field, Section, Select, Toggle, useToast } from "./ui";
 
-export function OutputSection({ output, estimate, onChange, onFilenameEdited }: {
+export function OutputSection({ output, estimate, presets, maxFps, frame, onChange, onFilenameEdited }: {
   output: OutputSettings;
   estimate: Estimate | null;
+  presets: ExportPreset[];
+  maxFps: number;
+  frame: [number, number] | null; // size of the final frames, for the export choices
   onChange: (patch: Partial<OutputSettings>) => void;
   onFilenameEdited: () => void;
 }) {
@@ -21,7 +25,7 @@ export function OutputSection({ output, estimate, onChange, onFilenameEdited }: 
   };
 
   return (
-    <Section index={4} title="Output" hint="Where the finished MP4 is saved.">
+    <Section index={4} title="Output" hint="Where the finished videos are saved, and in which sizes.">
       <Field label="Folder" hint="Created if it doesn't exist.">
         <div className="path-row">
           <input className="input" value={output.folder} spellCheck={false} onChange={(e) => onChange({ folder: e.target.value })} />
@@ -53,6 +57,17 @@ export function OutputSection({ output, estimate, onChange, onFilenameEdited }: 
           />
         </Field>
       </div>
+      {presets.length > 0 && (
+        <ExportsField
+          exports={output.exports}
+          presets={presets}
+          frame={frame}
+          fps={estimate ? estimate.plan.out_fps / (estimate.plan.out_fps_base || 1) : null}
+          maxFps={maxFps}
+          filename={output.filename}
+          onChange={(exports) => onChange({ exports })}
+        />
+      )}
       <Toggle
         checked={output.keep_frames}
         onChange={(keep_frames) => onChange({ keep_frames })}

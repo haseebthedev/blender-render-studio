@@ -1,5 +1,5 @@
 import type {
-  AppSettings, BlendInfo, EnhanceSettings, Estimate, Job, JobSpec, RenderSettings, RepairResult, Template,
+  AppSettings, BlendInfo, EnhanceSettings, Estimate, ExportPreset, Job, JobSpec, RenderSettings, RepairResult, Template,
 } from "./types";
 
 // Every change request carries this header; the server refuses changes without it,
@@ -44,6 +44,9 @@ export const api = {
     json<Template>("/api/templates", "POST", t),
   deleteTemplate: (id: string) => json(`/api/templates/${id}`, "DELETE"),
   estimate: (spec: JobSpec) => json<Estimate>("/api/estimate", "POST", spec),
+  exports: () => json<{ presets: ExportPreset[]; platform_max_fps: number }>("/api/exports"),
+  /** URL of a job's newest frame (or its thumbnail when done); `key` changes whenever there's a new frame. */
+  previewUrl: (id: string, key = "") => `/api/jobs/${id}/preview?k=${encodeURIComponent(key)}`,
 
   jobs: (scope: "queue" | "history") => json<Job[]>(`/api/jobs?scope=${scope}`),
   createJob: (spec: JobSpec) => json<Job>("/api/jobs", "POST", spec),

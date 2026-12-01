@@ -15,10 +15,13 @@ RENDER_WARMUP = 35.0  # seconds to open the .blend and prepare shaders before th
 DEFAULT_RATES = {
     "upscale": 0.035,  # Real-ESRGAN animevideo, per output megapixel
     "interpolate": 0.038,  # RIFE v4.6, per output frame megapixel
-    "encode": 0.014,  # H.264 MP4, per output frame megapixel
 }
+# Making an MP4 (any export size) costs about the same per frame: measured 0.048-0.058 s/frame for
+# 1200x720, 2400x1440, 1080x1920 (blurred) and 3840x2160 videos. Reading the frames dominates, not the size.
+EXPORT_PER_FRAME = 0.055
 CUTS_PER_FRAME = 0.016  # camera cut search, seconds per frame
 MODEL_COST = {"animevideo": 1.0, "x4plus": 8.0, "x4plus-anime": 3.0}  # relative to animevideo (guesses)
+BLUR_COST = 1.1  # blurred-background exports: measured 0.052 vs 0.048 s/frame for a plain one
 STEP_OVERHEAD = {"upscale": 2.0, "interpolate": 5.0, "encode": 3.0, "finish": 3.0}
 PNG_BYTES_PER_PIXEL = 1.0  # rendered PNGs came out at ~0.9-1.0 bytes per pixel
 
@@ -62,8 +65,10 @@ def job_estimates(spec: JobSpec, plan: Plan, history: list[Job]) -> dict[str, fl
         per_mp = _learned(history, "interpolate") or DEFAULT_RATES["interpolate"]
         cuts = (_learned(history, "cuts") or CUTS_PER_FRAME) * plan.frames + 5 if spec.enhance.fix_cuts else 0
         est["interpolate"] = STEP_OVERHEAD["interpolate"] + cuts + per_mp * out_mp * plan.out_frames
-    per_mp = _learned(history, "encode") or DEFAULT_RATES["encode"]
-    est["encode"] = STEP_OVERHEAD["encode"] + per_mp * out_mp * plan.out_frames
+    per_frame = _learned(history, "export") or EXPORT_PER_FRAME
+    for ex in plan.exports:
+        cost = BLUR_COST if ex["fit"] == "blur" else 1.0
+        est[f"export_{ex['preset']}"] = STEP_OVERHEAD["encode"] + per_frame * cost * plan.out_frames
     est["finish"] = STEP_OVERHEAD["finish"]
     return est
 
@@ -77,5 +82,6 @@ def disk_needed_gb(plan: Plan) -> float:
         pixels += plan.frames * out
     if plan.interpolate:
         pixels += plan.out_frames * out
-    pixels += plan.out_frames * out * 0.02  # the MP4 itself
+    for ex in plan.exports:  # the MP4s themselves
+        pixels += plan.out_frames * ex["width"] * ex["height"] * 0.02
     return pixels * PNG_BYTES_PER_PIXEL / 2**30

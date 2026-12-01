@@ -6,9 +6,10 @@ frame numbers when the render FPS is changed: Blender's time remapping then rend
 """
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 
+from ..exports import BY_ID as EXPORT_PRESETS
 from ..models import JobSpec, RenderSettings, Step
 
 UPSCALE_MODELS = {  # app name -> (Real-ESRGAN model, scales it supports)
@@ -39,6 +40,8 @@ class Plan:
     render_fps: float = 0  # FPS Blender renders at (the file's own unless changed)
     fps_map_old: int = 1  # Blender time remapping: new/old = render FPS / file FPS
     fps_map_new: int = 1
+    # one MP4 per entry: {"preset", "name", "suffix", "width", "height", "fit"} ("fit" is "none" when the shape matches)
+    exports: list[dict] = field(default_factory=list)
 
     @property
     def retimed(self) -> bool:
@@ -105,6 +108,8 @@ def make_plan(spec: JobSpec, blend: dict) -> Plan:
     if samples is None:
         samples = blend.get("cycles_samples") if blend.get("engine") == "CYCLES" else blend.get("eevee_samples")
 
+    exports = plan_exports(spec, width * e.scale, height * e.scale)
+
     return Plan(
         frame_start=start, frame_end=end, frame_step=step, frames=frames,
         width=width, height=height, out_width=width * e.scale, out_height=height * e.scale,
@@ -113,8 +118,28 @@ def make_plan(spec: JobSpec, blend: dict) -> Plan:
         out_fps_base=1.0 if interpolate or retimed else fps_base,
         out_frames=out_frames, samples=samples, engine=blend.get("engine", ""),
         upscale=e.scale > 1, interpolate=interpolate,
-        render_fps=render_fps, fps_map_old=map_old, fps_map_new=map_new,
+        render_fps=render_fps, fps_map_old=map_old, fps_map_new=map_new, exports=exports,
     )
+
+
+def plan_exports(spec: JobSpec, frame_w: int, frame_h: int) -> list[dict]:
+    """The MP4s to make from the final frames (frame_w x frame_h)."""
+    chosen = spec.output.exports
+    if not chosen:
+        raise ValueError("Choose at least one export.")
+    ids = [ex.preset for ex in chosen]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Each export can only be chosen once.")
+    out = []
+    for ex in chosen:
+        preset = EXPORT_PRESETS.get(ex.preset)
+        if not preset:
+            raise ValueError(f"Unknown export '{ex.preset}'.")
+        w, h = (preset.width, preset.height) if preset.width else (frame_w, frame_h)
+        same_shape = abs(w / h - frame_w / frame_h) < 0.01
+        out.append({"preset": preset.id, "name": preset.name, "suffix": preset.suffix,
+                    "width": w, "height": h, "fit": "none" if same_shape else ex.fit})
+    return out
 
 
 def render_overrides(r: RenderSettings, engine: str) -> dict:
@@ -154,8 +179,10 @@ def build_steps(spec: JobSpec, plan: Plan) -> list[Step]:
         steps.append(Step(key="upscale", label=f"Upscale {spec.enhance.scale}x with AI", total=plan.frames))
     if plan.interpolate:
         steps.append(Step(key="interpolate", label=f"Smooth motion to {plan.out_fps} fps", total=plan.out_frames))
-    steps.append(Step(key="encode", label="Make the MP4", total=plan.out_frames))
-    steps.append(Step(key="finish", label="Save the video", total=1))
+    for ex in plan.exports:
+        label = "Make the MP4" if ex["preset"] == "original" else f"Export {ex['name']} ({ex['width']}x{ex['height']})"
+        steps.append(Step(key=f"export_{ex['preset']}", label=label, total=plan.out_frames))
+    steps.append(Step(key="finish", label="Save the video" if len(plan.exports) == 1 else "Save the videos", total=1))
     return steps
 
 

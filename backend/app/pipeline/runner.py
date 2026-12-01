@@ -19,7 +19,7 @@ import psutil
 from ..blend import check_errors, inspect_blend
 from ..config import BLENDER_SCRIPTS, REALESRGAN, RIFE, RIFE_MODEL, AppSettings
 from ..models import Job, Step
-from .estimate import render_signature
+from .estimate import BLUR_COST, render_signature
 from .plan import UPSCALE_MODELS, Plan, cut_indices, fps_overrides, render_overrides, rife_cut_fixes
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -30,6 +30,7 @@ CRASH_CODES = {
     3221225495: "it ran out of memory",
 }
 TOOL_NAMES = {"blender": "Blender", "realesrgan": "Real-ESRGAN", "rife": "RIFE"}
+MIN_ITEMS_TO_LEARN = 100  # short test renders are mostly start-up time: don't learn speeds from them
 LOW_RAM_GB = 0.8
 
 
@@ -51,6 +52,23 @@ def png_ok(path: Path) -> bool:
             return f.read()[4:8] == b"IEND"
     except OSError:
         return False
+
+
+def newest_frame(folder: Path) -> Path | None:
+    """The most recently finished PNG in a folder (skips one that's still being written)."""
+    try:
+        entries = sorted((e for e in os.scandir(folder) if e.name.endswith(".png")),
+                         key=lambda e: e.stat().st_mtime_ns, reverse=True)
+    except OSError:
+        return None
+    for entry in entries[:3]:
+        if png_ok(Path(entry.path)):
+            return Path(entry.path)
+    return None
+
+
+def frame_number(path: Path) -> int:
+    return int(re.sub(r"\D", "", path.stem) or 0)
 
 
 def safe_filename(name: str) -> str:
@@ -115,7 +133,8 @@ class JobRunner:
                 if step.status == "done":
                     continue
                 self._begin(step)
-                getattr(self, f"_step_{step.key}")(step)
+                handler = self._step_export if step.key.startswith("export_") else getattr(self, f"_step_{step.key}")
+                handler(step)
                 self._end(step)
             job.status = "done"
         except Cancelled:
@@ -206,6 +225,16 @@ class JobRunner:
         self._watch_resources()
         self.store.touch(self.job)
 
+    def _learn(self, key: str, value: float | None, items: int) -> None:
+        """Remember a measured speed for future time estimates (see estimate.py)."""
+        if value and items >= MIN_ITEMS_TO_LEARN:
+            self.job.stats.setdefault("rates", {})[key] = value
+
+    def _set_preview(self, path: Path | None, label: str) -> None:
+        """Remember the newest finished frame so the page can show it (/api/jobs/<id>/preview)."""
+        if path is not None:
+            self.job.stats["preview"] = {"path": str(path), "label": label, "key": f"{path.name}|{label}"}
+
     def _watch_resources(self) -> None:
         snap, stats = self.monitor.snapshot, self.job.stats
         gpu = snap.get("gpu") or {}
@@ -281,6 +310,8 @@ class JobRunner:
             n = len(wanted.intersection(os.listdir(self.frames_dir)))
             if n > already:
                 step.detail = ""  # first new frame is out: warm-up is over
+                latest = newest_frame(self.frames_dir)
+                self._set_preview(latest, f"Rendered frame {frame_number(latest)}" if latest else "")
             return n
 
         if already == len(wanted):
@@ -302,12 +333,12 @@ class JobRunner:
         if missing:
             raise StepFailed(f"Blender finished but {len(missing)} frames are missing (first: {missing[0]}). "
                              "Press Resume to render them.")
-        if self.rate:
-            stats = self.job.stats
-            stats.setdefault("rates", {})["render"] = self.rate
-            stats["render_signature"] = render_signature(self.spec, self.plan)
+        rendered = len(self.frame_names) - already
+        if self.rate and rendered >= MIN_ITEMS_TO_LEARN:
+            self._learn("render", self.rate, rendered)
+            self.job.stats["render_signature"] = render_signature(self.spec, self.plan)
             if not already and self.first_item_at:
-                stats["warmup"] = self.first_item_at - step.started_at
+                self.job.stats["warmup"] = self.first_item_at - step.started_at
 
     def _step_upscale(self, step: Step) -> None:
         if not REALESRGAN.is_file():
@@ -333,8 +364,15 @@ class JobRunner:
         if len(missing) < len(self.frame_names):
             step.detail = f"Resuming with {len(self.frame_names) - len(missing)} frames already done"
         wanted = set(self.frame_names)
+
+        def count() -> int:
+            latest = newest_frame(self.up_dir)
+            if latest:
+                self._set_preview(latest, f"Upscaled frame {frame_number(latest)}")
+            return len(wanted.intersection(os.listdir(self.up_dir)))
+
         cmd = [REALESRGAN, "-i", todo, "-o", self.up_dir, "-n", model, "-s", self.spec.enhance.scale, "-f", "png"]
-        self._run(step, cmd, "upscale", lambda: len(wanted.intersection(os.listdir(self.up_dir))), cwd=REALESRGAN.parent)
+        self._run(step, cmd, "upscale", count, cwd=REALESRGAN.parent)
         shutil.rmtree(todo, ignore_errors=True)
 
         bad = [n for n in self.frame_names if not png_ok(self.up_dir / n)]
@@ -342,7 +380,7 @@ class JobRunner:
             raise StepFailed(f"Real-ESRGAN finished but {len(bad)} frames are missing or broken. Press Resume.")
         if self.rate:
             out_mp = self.plan.out_width * self.plan.out_height / 1e6
-            self.job.stats.setdefault("rates", {})[f"upscale:{self.spec.enhance.model}"] = self.rate / out_mp
+            self._learn(f"upscale:{self.spec.enhance.model}", self.rate / out_mp, len(missing))
 
     def _step_interpolate(self, step: Step) -> None:
         if not RIFE.is_file():
@@ -356,12 +394,19 @@ class JobRunner:
         step.detail = "Creating in-between frames"
         self._reset_rate()
         cmd = [RIFE, "-i", src_dir, "-o", self.smooth_dir, "-m", RIFE_MODEL, "-n", self.plan.out_frames, "-f", "%08d.png"]
-        self._run(step, cmd, "interpolate", lambda: len(os.listdir(self.smooth_dir)), cwd=RIFE.parent)
+
+        def count() -> int:
+            latest = newest_frame(self.smooth_dir)
+            if latest:
+                self._set_preview(latest, f"Smooth-motion frame {frame_number(latest)} of {self.plan.out_frames}")
+            return len(os.listdir(self.smooth_dir))
+
+        self._run(step, cmd, "interpolate", count, cwd=RIFE.parent)
         if len(os.listdir(self.smooth_dir)) != self.plan.out_frames:
             raise StepFailed("RIFE finished but some in-between frames are missing. Press Resume.")
         if self.rate:
             out_mp = self.plan.out_width * self.plan.out_height / 1e6
-            self.job.stats.setdefault("rates", {})["interpolate"] = self.rate / out_mp
+            self._learn("interpolate", self.rate / out_mp, self.plan.out_frames)
 
         fixes = rife_cut_fixes(cuts, len(sources), self.plan.out_frames)
         for out_index, src_index in fixes.items():
@@ -390,43 +435,76 @@ class JobRunner:
             self._run(step, self._blender("--python-exit-code", "1", "--python",
                                           BLENDER_SCRIPTS / "find_cuts.py", "--", job_file), "cuts", progress)
             data = json.loads(cache.read_text(encoding="utf-8"))
-            self.job.stats.setdefault("rates", {})["cuts"] = (time.time() - started) / len(self.frame_names)
+            self._learn("cuts", (time.time() - started) / len(self.frame_names), len(self.frame_names))
         cuts = set(data["cuts"]) | cut_indices(self.job.blend.get("camera_cuts", []), self.plan)
         self.job.stats["camera_cuts"] = sorted(self.plan.frame_start + i * self.plan.frame_step + 1 for i in cuts)
         return cuts
 
-    def _step_encode(self, step: Step) -> None:
+    def _final_frames(self) -> tuple[Path, list[str]]:
+        """Folder and file names of the frames that go into the videos (after upscaling / smooth motion)."""
         if self.plan.interpolate:
-            src_dir, files = self.smooth_dir, sorted(os.listdir(self.smooth_dir))
-        else:
-            src_dir, files = (self.up_dir if self.plan.upscale else self.frames_dir), self.frame_names
-        self.video_tmp.unlink(missing_ok=True)
-        job_file = self.work / "encode_job.json"
-        job_file.write_text(json.dumps({
-            "frames_dir": str(src_dir), "files": files, "fps": self.plan.out_fps,
-            "fps_base": self.plan.out_fps_base, "output": str(self.video_tmp), "quality": self.spec.output.quality,
-        }), encoding="utf-8")
+            return self.smooth_dir, sorted(os.listdir(self.smooth_dir))
+        return (self.up_dir if self.plan.upscale else self.frames_dir), self.frame_names
+
+    def _export_file(self, preset: str) -> Path:
+        return self.work / f"export_{preset}.mp4"
+
+    def _step_export(self, step: Step) -> None:
+        preset = step.key[len("export_"):]
+        export = next(e for e in self.plan.exports if e["preset"] == preset)
+        self._make_video(step, self._export_file(preset), export, step.key)
+
+    def _step_encode(self, step: Step) -> None:  # jobs made before exports existed
+        self._make_video(step, self.video_tmp, None, "encode")
+
+    def _make_video(self, step: Step, output: Path, export: dict | None, log_name: str) -> None:
+        src_dir, files = self._final_frames()
+        output.unlink(missing_ok=True)
+        job = {"frames_dir": str(src_dir), "files": files, "fps": self.plan.out_fps,
+               "fps_base": self.plan.out_fps_base, "output": str(output), "quality": self.spec.output.quality}
+        if export:
+            job |= {"width": export["width"], "height": export["height"], "fit": export["fit"]}
+        job_file = self.work / f"{log_name}_job.json"
+        job_file.write_text(json.dumps(job), encoding="utf-8")
+        name = export["name"] if export and export["preset"] != "original" else "MP4"
 
         def progress() -> int:
             found = re.findall(r"Video append frame (\d+)", self._log_tail())
-            return int(found[-1]) if found else 0
+            n = int(found[-1]) if found else 0
+            if n:
+                self._set_preview(src_dir / files[min(n, len(files)) - 1], f"Making {name}: frame {n} of {len(files)}")
+            return n
 
         self._run(step, self._blender("--python-exit-code", "1", "--python", BLENDER_SCRIPTS / "make_video.py",
-                                      "--", job_file), "encode", progress)
-        if not self.video_tmp.is_file() or self.video_tmp.stat().st_size == 0:
-            raise StepFailed("Blender finished but no MP4 was written. Check the encode log.")
+                                      "--", job_file), log_name, progress)
+        if not output.is_file() or output.stat().st_size == 0:
+            raise StepFailed("Blender finished but no MP4 was written. Check the log.")
         if self.rate:
-            out_mp = self.plan.out_width * self.plan.out_height / 1e6
-            self.job.stats.setdefault("rates", {})["encode"] = self.rate / out_mp
+            cost = BLUR_COST if export and export["fit"] == "blur" else 1.0
+            self._learn("export", self.rate / cost, len(files))  # seconds per frame, any export size
+
+    def _save_poster(self) -> None:
+        """Keep one rendered frame (a third of the way in) as the job's thumbnail in History."""
+        names = [n for n in self.frame_names if (self.frames_dir / n).is_file()]
+        if names:
+            shutil.copyfile(self.frames_dir / names[len(names) // 3], self.store.job_dir(self.job.id) / "poster.png")
 
     def _step_finish(self, step: Step) -> None:
         out_dir = Path(self.spec.output.folder)
         out_dir.mkdir(parents=True, exist_ok=True)
-        final = unique_path(out_dir / f"{safe_filename(self.spec.output.filename)}.mp4")
-        shutil.move(str(self.video_tmp), final)
-        self.job.output_file = str(final)
+        base = safe_filename(self.spec.output.filename)
+        made = [("original", "As rendered", "", self.video_tmp)] if self.video_tmp.is_file() else []  # older jobs
+        made += [(e["preset"], e["name"], e["suffix"], self._export_file(e["preset"])) for e in self.plan.exports]
+        outputs = []
+        for preset, name, suffix, tmp in made:
+            final = unique_path(out_dir / f"{base}{'_' + suffix if suffix else ''}.mp4")
+            shutil.move(str(tmp), final)
+            outputs.append({"preset": preset, "name": name, "path": str(final)})
+        self.job.outputs = outputs
+        self.job.output_file = outputs[0]["path"] if outputs else None
+        self._save_poster()
         if self.spec.output.keep_frames:
-            kept = unique_path(out_dir / f"{final.stem}_frames")
+            kept = unique_path(out_dir / f"{base}_frames")
             shutil.move(str(self.work), kept)
             self.job.stats["frames_dir"] = str(kept)
         else:

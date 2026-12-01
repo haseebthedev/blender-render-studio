@@ -11,6 +11,17 @@ def test_templates_include_the_tested_presets():
     assert {"fast", "balanced", "high", "original", "fast_2x_60fps"} <= set(ids)
 
 
+def test_export_presets_are_listed():
+    body = local.get("/api/exports").json()
+    ids = [p["id"] for p in body["presets"]]
+    assert ids[0] == "original" and {"youtube_1080p", "youtube_4k", "vertical", "instagram_square"} <= set(ids)
+    assert body["platform_max_fps"] == 60
+
+
+def test_preview_of_unknown_job_is_404():
+    assert local.get("/api/jobs/nope/preview").status_code == 404
+
+
 def test_other_hosts_are_refused():
     other = TestClient(app, base_url="http://evil.example.com")
     assert other.get("/api/templates").status_code == 403

@@ -7,18 +7,23 @@ export const STEP_NAMES: Record<string, string> = {
   render: "Render", upscale: "Upscale", interpolate: "Smooth motion", encode: "MP4", finish: "Save",
 };
 
-export function SummaryBar({ blendReady, estimate, error, running, blockers, onRenderAnyway, canSubmit, submitting, onSubmit }: {
+export function SummaryBar({ blendReady, estimate, error, running, blockers, exportNames, onRenderAnyway, canSubmit, submitting, onSubmit }: {
   blendReady: boolean;
   estimate: Estimate | null;
   error: string | null;
   running: Job | null;
   blockers: FileCheck[]; // red file-check problems that block Start
+  exportNames: Record<string, string>; // export preset id -> name
   onRenderAnyway: () => void;
   canSubmit: boolean;
   submitting: boolean;
   onSubmit: () => void;
 }) {
   const diskLow = estimate?.disk_free_gb != null && estimate.disk_needed_gb > estimate.disk_free_gb * 0.9;
+  const stepName = (key: string) => key === "export_original" ? "MP4"
+    : key.startsWith("export_") ? exportNames[key.slice("export_".length)] ?? "Export"
+    : STEP_NAMES[key] ?? key;
+  const extraExports = (estimate?.plan.exports ?? []).filter((e) => e.preset !== "original").length;
   return (
     <div className="card summary">
       <div className="summary-main">
@@ -37,10 +42,13 @@ export function SummaryBar({ blendReady, estimate, error, running, blockers, onR
         ) : (
           <>
             <div className="summary-big"><Clock size={20} /> About {duration(estimate.total)}</div>
-            <div className="summary-line">{planSummary(estimate.plan)} &middot; {duration(estimate.plan.duration)} of video</div>
+            <div className="summary-line">
+              {planSummary(estimate.plan)} &middot; {duration(estimate.plan.duration)} of video
+              {extraExports > 0 && <> &middot; {extraExports} export{extraExports > 1 ? "s" : ""}</>}
+            </div>
             <div className="chips">
               {Object.entries(estimate.steps).filter(([k]) => k !== "finish").map(([k, v]) => (
-                <span className="chip" key={k}>{STEP_NAMES[k] ?? k} {duration(v)}</span>
+                <span className="chip" key={k}>{stepName(k)} {duration(v)}</span>
               ))}
             </div>
             <div className={`summary-line small ${diskLow ? "text-danger" : "muted"}`}>

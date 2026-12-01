@@ -26,11 +26,30 @@ export interface EnhanceSettings {
   fix_cuts: boolean;
 }
 
+export type FitMode = "crop" | "blur" | "bars"; // crop to fill / whole picture over a blurred copy / black bars
+
+export interface ExportSettings {
+  preset: string; // id of an ExportPreset
+  fit: FitMode; // used when the preset's shape differs from the video's
+}
+
+/** A platform size the frames can be exported to (backend/app/exports.py). */
+export interface ExportPreset {
+  id: string;
+  name: string;
+  group: string;
+  width: number | null; // null = the frames' own size
+  height: number | null;
+  suffix: string; // added to the file name
+  note: string;
+}
+
 export interface OutputSettings {
   folder: string;
   filename: string;
   quality: Quality;
   keep_frames: boolean;
+  exports: ExportSettings[];
 }
 
 export interface JobSpec {
@@ -123,6 +142,7 @@ export interface Plan {
   render_fps: number;
   fps_map_old: number;
   fps_map_new: number;
+  exports?: { preset: string; name: string; suffix: string; width: number; height: number; fit: FitMode | "none" }[];
   duration: number;
 }
 
@@ -158,6 +178,13 @@ export interface JobStats {
   min_free_ram_gb?: number;
   camera_cuts?: number[];
   frames_dir?: string;
+  preview?: { path: string; label: string; key: string }; // newest finished frame (live preview)
+}
+
+export interface JobOutput {
+  preset: string;
+  name: string;
+  path: string;
 }
 
 export interface Job {
@@ -175,6 +202,7 @@ export interface Job {
   error: string | null;
   warnings: string[];
   output_file: string | null;
+  outputs?: JobOutput[]; // every video made (jobs before exports only have output_file)
   work_dir: string;
   eta: number | null;
   stats: JobStats;

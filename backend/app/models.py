@@ -6,7 +6,9 @@ from pydantic import BaseModel, Field
 
 Quality = Literal["LOSSLESS", "PERC_LOSSLESS", "HIGH", "MEDIUM", "LOW"]
 UpscaleModel = Literal["animevideo", "x4plus", "x4plus-anime"]
-StepKey = Literal["render", "upscale", "interpolate", "encode", "finish"]
+FitMode = Literal["crop", "blur", "bars"]  # crop to fill / whole picture over a blurred copy / black bars
+# render, upscale, interpolate, export_<preset id> (one per export), finish; "encode" in jobs made before exports
+StepKey = str
 StepStatus = Literal["pending", "running", "done", "failed", "cancelled"]
 JobStatus = Literal["queued", "running", "done", "failed", "cancelled", "interrupted"]
 
@@ -35,11 +37,17 @@ class EnhanceSettings(BaseModel):
     fix_cuts: bool = True  # don't let RIFE blend across camera cuts
 
 
+class ExportSettings(BaseModel):
+    preset: str  # id from app/exports.py
+    fit: FitMode = "crop"  # when the preset's shape differs from the video's
+
+
 class OutputSettings(BaseModel):
     folder: str
     filename: str = Field(min_length=1, max_length=150)
     quality: Quality = "HIGH"
     keep_frames: bool = False
+    exports: list[ExportSettings] = [ExportSettings(preset="original")]
 
 
 class JobSpec(BaseModel):
@@ -88,7 +96,8 @@ class Job(BaseModel):
     steps: list[Step] = []
     error: str | None = None
     warnings: list[str] = []
-    output_file: str | None = None
+    output_file: str | None = None  # the first video (kept for jobs made before exports)
+    outputs: list[dict[str, Any]] = []  # every video made: {"preset", "name", "path"}
     work_dir: str
     eta: float | None = None  # seconds left for the whole job
     stats: dict[str, Any] = {}

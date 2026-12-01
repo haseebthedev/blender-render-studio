@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { fileStem } from "../format";
-import type { AppSettings, BlendInfo, EnhanceSettings, Estimate, Job, JobSpec, OutputSettings, RenderSettings, Template } from "../types";
+import type {
+  AppSettings, BlendInfo, EnhanceSettings, Estimate, ExportPreset, Job, JobSpec, OutputSettings, RenderSettings, Template,
+} from "../types";
 import { BlendSection } from "./BlendSection";
 import { EnhanceSection } from "./EnhanceSection";
 import { OutputSection } from "./OutputSection";
@@ -55,7 +57,10 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
   const [output, setOutput] = useState<OutputSettings>({
     folder: saved.output?.folder ?? "", filename: "",
     quality: saved.output?.quality ?? "HIGH", keep_frames: saved.output?.keep_frames ?? false,
+    exports: saved.output?.exports?.length ? saved.output.exports : [{ preset: "original", fit: "crop" }],
   });
+  const [presets, setPresets] = useState<ExportPreset[]>([]);
+  const [maxFps, setMaxFps] = useState(60);
   const [filenameTouched, setFilenameTouched] = useState(false);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [estimateError, setEstimateError] = useState<string | null>(null);
@@ -88,6 +93,15 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
     // run once on start
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    api.exports()
+      .then((r) => {
+        setPresets(r.presets);
+        setMaxFps(r.platform_max_fps);
+      })
+      .catch((e: Error) => toast(e.message, "error"));
+  }, [toast]);
 
   useEffect(() => {
     if (settings && !output.folder) setOutput((o) => ({ ...o, folder: settings.default_output_dir }));
@@ -191,13 +205,13 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
     try {
       const form: SavedForm = {
         blendPath, templateId, render, enhance, customized,
-        output: { folder: output.folder, quality: output.quality, keep_frames: output.keep_frames },
+        output: { folder: output.folder, quality: output.quality, keep_frames: output.keep_frames, exports: output.exports },
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
     } catch {
       /* storage unavailable: the form just won't be remembered */
     }
-  }, [blendPath, templateId, render, enhance, customized, output.folder, output.quality, output.keep_frames]);
+  }, [blendPath, templateId, render, enhance, customized, output.folder, output.quality, output.keep_frames, output.exports]);
 
   const running = queue.find((j) => j.status === "running");
   const blockers = (blend?.checks ?? []).filter((c) => c.level === "error");
@@ -248,6 +262,9 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
         <OutputSection
           output={output}
           estimate={estimate}
+          presets={presets}
+          maxFps={maxFps}
+          frame={estimate ? [estimate.plan.out_width, estimate.plan.out_height] : null}
           onChange={(patch) => setOutput((o) => ({ ...o, ...patch }))}
           onFilenameEdited={() => setFilenameTouched(true)}
         />
@@ -261,6 +278,7 @@ export function CreateView({ settings, queue }: { settings: AppSettings | null; 
             error={estimateError}
             running={running ?? null}
             blockers={renderAnyway ? [] : blockers}
+            exportNames={Object.fromEntries(presets.map((p) => [p.id, p.name]))}
             onRenderAnyway={() => setRenderAnyway(true)}
             canSubmit={canSubmit}
             submitting={submitting}

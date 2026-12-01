@@ -49,6 +49,11 @@ function HistoryRow({ job }: { job: Job }) {
   const [open, setOpen] = useState(job.status === "failed");
   const [logs, setLogs] = useState(false);
   const status = STATUS[job.status];
+  const [thumb, setThumb] = useState(true);
+  // jobs made before exports only have output_file
+  const outputs = job.outputs?.length ? job.outputs
+    : job.output_file ? [{ preset: "original", name: "Video", path: job.output_file }] : [];
+  const playable = job.status === "done" && outputs.length > 0;
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     try {
       await fn();
@@ -60,6 +65,12 @@ function HistoryRow({ job }: { job: Job }) {
 
   return (
     <article className="card history-row">
+      {thumb && (
+        <button type="button" className="history-thumb" title={playable ? `Play ${outputs[0].name}` : job.name}
+                onClick={() => playable && act(() => api.open(outputs[0].path))} disabled={!playable}>
+          <img src={api.previewUrl(job.id)} alt="" loading="lazy" onError={() => setThumb(false)} />
+        </button>
+      )}
       <div className="history-main">
         <div className="history-title">
           <Badge tone={status.tone}>{status.label}</Badge>
@@ -74,11 +85,9 @@ function HistoryRow({ job }: { job: Job }) {
         <div className="muted small ellipsis" title={job.spec.blend_file}>{job.spec.blend_file}</div>
       </div>
       <div className="history-actions">
-        {job.output_file && job.status === "done" && (
-          <>
-            <Button size="sm" variant="primary" icon={<Play size={14} />} onClick={() => act(() => api.open(job.output_file!))}>Play</Button>
-            <Button size="sm" icon={<FolderOpen size={14} />} onClick={() => act(() => api.open(job.output_file!, true))}>Show</Button>
-          </>
+        {playable && (
+          <Button size="sm" icon={<FolderOpen size={14} />} title="Show the videos in Explorer"
+                  onClick={() => act(() => api.open(outputs[0].path, true))}>Show</Button>
         )}
         {RESUMABLE.includes(job.status) && (
           <Button size="sm" variant="primary" icon={<RotateCcw size={14} />} onClick={() => act(() => api.resume(job.id), `"${job.name}" is back in the queue.`)}>
@@ -93,13 +102,25 @@ function HistoryRow({ job }: { job: Job }) {
         <Button size="sm" variant="ghost" icon={<Trash size={14} />} title="Delete from history" aria-label="Delete from history"
                 onClick={() => window.confirm(`Delete "${job.name}" from history? The video file itself is kept.`) && act(() => api.deleteJob(job.id))} />
       </div>
+      {playable && (
+        <div className="history-outputs">
+          {outputs.map((o) => (
+            <Button key={o.path} size="sm" variant="primary" icon={<Play size={14} />} title={o.path}
+                    onClick={() => act(() => api.open(o.path))}>
+              {outputs.length > 1 ? o.name : "Play"}
+            </Button>
+          ))}
+        </div>
+      )}
       {job.error && <Callout tone="error" title="What went wrong"><pre className="pre-wrap">{job.error}</pre></Callout>}
       {open && (
         <div className="history-details">
           <StepList steps={job.steps} />
           {job.warnings.map((w) => <Callout key={w} tone="warning">{w}</Callout>)}
           <dl className="facts">
-            {job.output_file && <div><dt>Video</dt><dd className="ellipsis" title={job.output_file}>{job.output_file}</dd></div>}
+            {outputs.map((o) => (
+              <div key={o.path}><dt>{outputs.length > 1 ? o.name : "Video"}</dt><dd className="ellipsis" title={o.path}>{o.path}</dd></div>
+            ))}
             {job.stats.frames_dir && <div><dt>Frames kept in</dt><dd className="ellipsis">{job.stats.frames_dir}</dd></div>}
             {job.stats.peak_vram_mb != null && <div><dt>Peak graphics memory</dt><dd>{(job.stats.peak_vram_mb / 1024).toFixed(1)} GB</dd></div>}
             {job.stats.min_free_ram_gb != null && <div><dt>Lowest free RAM</dt><dd>{job.stats.min_free_ram_gb.toFixed(1)} GB</dd></div>}

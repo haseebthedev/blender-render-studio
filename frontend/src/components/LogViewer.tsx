@@ -48,7 +48,7 @@ export function LogViewer({ job, live, onClose }: { job: Job; live?: boolean; on
       {names?.length === 0 && <p className="muted">No logs yet. They appear once a step starts.</p>}
       {names && names.length > 0 && (
         <>
-          <Segmented label="Log" value={name} options={names.map((n) => ({ value: n, label: NAMES[n] ?? n }))} onChange={setName} />
+          <Segmented label="Log" value={name} options={names.map((n) => ({ value: n, label: NAMES[n] ?? (n.startsWith("export_") ? `Export ${n.slice(7).replace(/_/g, " ")}` : n) }))} onChange={setName} />
           <pre ref={pre} className="log">{text || "(empty)"}</pre>
         </>
       )}

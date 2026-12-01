@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Clapperboard, FileText, Square, X } from "lucid
 import { api } from "../api";
 import { duration, elapsed, jobProgress, planSummary } from "../format";
 import type { Job } from "../types";
+import { FramePreview } from "./FramePreview";
 import { LogViewer } from "./LogViewer";
 import { StepList } from "./StepList";
 import { Badge, Button, Callout, ProgressBar, useToast } from "./ui";
@@ -63,6 +64,7 @@ function RunningJob({ job, onLogs }: { job: Job; onLogs: () => void }) {
         <strong className="job-name">{job.name}</strong>
         <div className="muted small">{job.spec.template_name ?? "Custom"} &middot; {planSummary(job.plan)}</div>
       </div>
+      <FramePreview job={job} />
       <div className="overall">
         <div className="overall-top">
           <span className="overall-pct">{Math.round(progress * 100)}%</span>

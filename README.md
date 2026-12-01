@@ -32,6 +32,27 @@ job starts, in case the file changed. **Repair a copy** saves `<name>_repaired.b
 original (never overwrites anything): it removes broken faces with Blender's own mesh validation and
 can search a folder for missing files. The original file is never changed.
 
+## Export presets
+
+One render can be saved as several videos (section 4, "Export as"): As rendered, YouTube 1080p /
+1440p / 4K, Shorts / Reels / TikTok (1080x1920), Instagram feed 4:5 and Instagram square. Each extra
+export reuses the frames and takes about 0.05 s per frame (under a minute for 800 frames).
+When a preset's shape differs from the video's, choose how the frames fill it:
+
+| Fit | Result |
+|---|---|
+| Crop to fill | Fills the screen, cuts the edges (the page says how much is kept) |
+| Blurred background | Whole picture over a blurred copy of itself (the usual Shorts look) |
+| Black bars | Whole picture with black bars |
+
+Files are named `<name>.mp4`, `<name>_vertical.mp4`, `<name>_youtube_4k.mp4`, ...
+
+## Live preview
+
+While a job runs, the "Now rendering" card shows the newest finished frame of the current step
+(rendered, upscaled, smooth-motion or exported frame), refreshed every couple of seconds; it can be
+hidden. Finished jobs keep one frame as their thumbnail in History.
+
 ## How a job runs
 
 | Step | Tool | What it does |
@@ -39,8 +60,8 @@ can search a folder for missing files. The original file is never changed.
 | Render frames | Blender (background, no window) | Applies the template's settings **in memory only** (the .blend is never saved) and renders PNG frames. Cycles scenes use the GPU automatically (OptiX, then CUDA/HIP/oneAPI) |
 | Upscale | Real-ESRGAN | Makes every frame 2x/3x/4x bigger and sharper |
 | Smooth motion | RIFE | Creates in-between frames for a higher FPS. Camera cuts are found first, so RIFE never blends two shots into a smeared frame |
-| Make the MP4 | Blender's video editor | H.264, colors passed through unchanged |
-| Save the video | | Moves the MP4 to the output folder, deletes temporary frames (unless "Keep the frames" is on) |
+| Make the MP4s | Blender's video editor | One H.264 video per chosen export, colors passed through unchanged |
+| Save the videos | | Moves the MP4s to the output folder, keeps a thumbnail, deletes temporary frames (unless "Keep the frames" is on) |
 
 Temporary frames go to `data\work\` (can be 10+ GB for an upscaled 60 fps job; change it in Settings).
 

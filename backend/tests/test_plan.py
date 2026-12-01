@@ -1,8 +1,8 @@
 import pytest
 
-from app.models import EnhanceSettings, JobSpec, OutputSettings, RenderSettings
+from app.models import EnhanceSettings, ExportSettings, JobSpec, OutputSettings, RenderSettings
 from app.pipeline.estimate import disk_needed_gb, guess_render_rate, job_estimates
-from app.pipeline.plan import cut_indices, fps_overrides, make_plan, render_overrides, rife_cut_fixes
+from app.pipeline.plan import build_steps, cut_indices, fps_overrides, make_plan, render_overrides, rife_cut_fixes
 
 # Facts of the pixel_hair intro as Blender reports them
 BLEND = {"frame_start": 1, "frame_end": 800, "frame_step": 1, "fps": 24, "fps_base": 1.0,
@@ -98,6 +98,37 @@ def test_render_fps_and_ai_fps_together():
         make_plan(spec(RenderSettings(fps=30), EnhanceSettings(fps=24)), BLEND)
 
 
+def test_exports_sizes_fit_and_steps():
+    s = spec(RenderSettings(resolution_percent=100), EnhanceSettings(scale=2))
+    s.output.exports = [ExportSettings(preset="original"), ExportSettings(preset="youtube_1440p", fit="crop"),
+                        ExportSettings(preset="vertical", fit="blur")]
+    p = make_plan(s, BLEND)
+    assert [(e["preset"], e["width"], e["height"], e["fit"]) for e in p.exports] == [
+        ("original", 2400, 1440, "none"), ("youtube_1440p", 2560, 1440, "crop"), ("vertical", 1080, 1920, "blur")]
+    assert [st.key for st in build_steps(s, p)] == [
+        "render", "upscale", "export_original", "export_youtube_1440p", "export_vertical", "finish"]
+    est = job_estimates(s, p, history=[])
+    assert est["export_vertical"] > est["export_original"] * 0.9  # blur costs more per pixel
+
+
+def test_export_with_the_same_shape_needs_no_fit():
+    s = spec(RenderSettings(resolution_x=1920, resolution_y=1080))
+    s.output.exports = [ExportSettings(preset="youtube_4k", fit="bars")]
+    assert make_plan(s, BLEND).exports[0]["fit"] == "none"
+
+
+@pytest.mark.parametrize("exports,message", [
+    ([], "at least one export"),
+    ([ExportSettings(preset="vertical"), ExportSettings(preset="vertical")], "only be chosen once"),
+    ([ExportSettings(preset="myspace")], "Unknown export"),
+])
+def test_export_choices_are_validated(exports, message):
+    s = spec()
+    s.output.exports = exports
+    with pytest.raises(ValueError, match=message):
+        make_plan(s, BLEND)
+
+
 def test_rife_cut_fixes_match_verified_frames():
     # Verified on the real clip: 48 frames, cut at position 6
     assert rife_cut_fixes({6}, 48, 96) == {13: 7}  # 2x: the one in-between frame
@@ -109,7 +140,7 @@ def test_estimates_are_sane():
     s = spec(RenderSettings(resolution_percent=100, samples=8), EnhanceSettings(scale=2, fps=60))
     p = make_plan(s, BLEND)
     est = job_estimates(s, p, history=[])
-    assert set(est) == {"render", "upscale", "interpolate", "encode", "finish"}
+    assert set(est) == {"render", "upscale", "interpolate", "export_original", "finish"}
     assert 6 * 60 < sum(est.values()) < 20 * 60  # measured end-to-end on this PC: ~8 + ~8 min
     assert guess_render_rate(make_plan(spec(RenderSettings(samples=64)), BLEND)) > \
         guess_render_rate(make_plan(spec(RenderSettings(samples=8)), BLEND))

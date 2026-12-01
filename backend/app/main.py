@@ -5,6 +5,7 @@ Run from the backend folder:  python -m uvicorn app.main:app --port 8765
 
 import asyncio
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import dialogs, templates
+from . import dialogs, exports, templates
 from .blend import BlendError, check_errors, inspect_blend, repair_blend
 from .config import FRONTEND_DIST, REALESRGAN, RIFE, AppSettings, detect_blender, load_settings, save_settings
 from .jobqueue import JobQueue
@@ -269,17 +270,39 @@ def delete_job(job_id: str):
 def job_logs(job_id: str):
     _job_or_404(job_id)
     folder = store.job_dir(job_id) / "logs"
-    return [name for name in LOG_NAMES if (folder / f"{name}.txt").is_file()]
+    found = {p.stem for p in folder.glob("*.txt")} if folder.is_dir() else set()
+    order = [n for n in LOG_NAMES if n in found]  # pipeline order, then the exports
+    return order + sorted(n for n in found if n.startswith("export_"))
 
 
 @app.get("/api/jobs/{job_id}/logs/{name}", response_class=PlainTextResponse)
 def job_log(job_id: str, name: str, lines: int = 400):
-    if name not in LOG_NAMES:
+    if name not in LOG_NAMES and not re.fullmatch(r"export_[a-z0-9_]+", name):
         raise HTTPException(404, "Unknown log.")
     path = store.job_dir(_job_or_404(job_id).id) / "logs" / f"{name}.txt"
     if not path.is_file():
         raise HTTPException(404, "This step has no log yet.")
     return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
+
+
+@app.get("/api/jobs/{job_id}/preview")
+def job_preview(job_id: str):
+    """The newest finished frame of a job (live preview), or its thumbnail once the job is done.
+    Only files inside the job's own folders are ever served."""
+    job = _job_or_404(job_id)
+    allowed = [Path(job.work_dir).resolve(), store.job_dir(job_id).resolve()]
+    candidates = [Path(job.stats["preview"]["path"])] if job.stats.get("preview") else []
+    candidates.append(store.job_dir(job_id) / "poster.png")
+    for candidate in candidates:
+        path = candidate.resolve()
+        if path.suffix == ".png" and path.is_file() and any(folder in path.parents for folder in allowed):
+            return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, "No preview yet.")
+
+
+@app.get("/api/exports")
+def export_presets():
+    return {"presets": exports.as_dicts(), "platform_max_fps": exports.PLATFORM_MAX_FPS}
 
 
 # ---------- live updates ----------
